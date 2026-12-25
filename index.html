@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyRun</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+  <style>
+    :root {
+      --py-blue: #3776AB;
+      --py-blue-dark: #2B5B84;
+      --py-yellow: #FFD43B;
+      --surface: #FFFFFF;
+      --surface-subtle: #F6F9FC;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--surface-subtle);
+      color: var(--text);
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .drop-ring {
+      border-color: var(--py-blue) !important;
+      background: rgba(55, 118, 171, 0.06) !important;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+  </style>
+</head>
+<body class="flex flex-col">
+
+  <!-- Header -->
+  <header class="h-14 px-5 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <!-- Python Logo SVG -->
+      <svg class="w-7 h-7 shrink-0" viewBox="0 0 110 110" aria-label="Python Logo">
+        <path fill="#3776AB" d="M54.9 9c-9.8 0-9.2 4.2-9.2 4.2l.01 4.4h9.4v1.3H41.9S35.5 18.2 35.5 28.4s5.6 9.8 5.6 9.8h3.3v-4.7s-.2-5.6 5.5-5.6h9.5s5.3.1 5.3-5.1v-8.6S61.2 9 54.9 9zm-5.3 2.5a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4z"/>
+        <path fill="#FFD43B" d="M55.1 101c9.8 0 9.2-4.2 9.2-4.2l-.01-4.4h-9.4v-1.3h13.2s6.4.7 6.4-9.5-5.6-9.8-5.6-9.8h-3.3v4.7s.2 5.6-5.5 5.6h-9.5s-5.3-.1-5.3 5.1v8.6S48.8 101 55.1 101zm5.3-2.5a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4z"/>
+      </svg>
+      <span class="font-semibold text-[15px] tracking-tight text-slate-900">PyRun</span>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <button id="btnAscii" class="px-3.5 py-1.5 rounded-lg text-[13px] font-medium border border-slate-200 bg-white text-slate-700 hover:border-[#3776AB] hover:text-[#3776AB] transition">
+        ASCII Video
+      </button>
+      <button id="btnRun" class="px-4 py-1.5 rounded-lg text-[13px] font-medium bg-[#3776AB] hover:bg-[#2B5B84] text-white transition flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-[#FFD43B]"></span>
+        Run
+      </button>
+    </div>
+  </header>
+
+  <!-- Workspace -->
+  <div class="flex-1 flex min-h-0">
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="w-64 bg-white border-r border-slate-200 flex flex-col p-3.5 gap-3 shrink-0">
+      <div id="dropzone" class="border border-dashed border-slate-300 rounded-xl p-3.5 text-center bg-slate-50/70 transition cursor-pointer">
+        <div class="text-xs font-medium text-slate-700">Drop files or folder</div>
+        <div class="flex justify-center gap-2 mt-2.5">
+          <label class="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:border-[#3776AB] cursor-pointer">
+            Files
+            <input id="inputFiles" type="file" multiple class="hidden" />
+          </label>
+          <label class="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:border-[#3776AB] cursor-pointer">
+            Folder
+            <input id="inputFolder" type="file" webkitdirectory directory multiple class="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between px-1">
+        <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Files</span>
+        <div class="flex items-center gap-2 text-xs text-slate-500">
+          <button id="btnNew" class="hover:text-[#3776AB]" title="New file">+ File</button>
+          <button id="btnPaste" class="hover:text-[#3776AB]" title="Paste as file">Paste</button>
+        </div>
+      </div>
+
+      <div id="fileList" class="flex-1 overflow-y-auto space-y-1"></div>
+
+      <div class="pt-2.5 border-t border-slate-100 flex gap-1.5">
+        <input id="pkgInput" type="text" placeholder="Package (e.g. numpy)" class="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 outline-none focus:border-[#3776AB]" />
+        <button id="btnInstall" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">Install</button>
+      </div>
+    </aside>
+
+    <!-- Editor -->
+    <main class="flex-1 flex flex-col min-w-0 bg-white">
+      <div class="h-10 px-4 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between">
+        <span id="activeTab" class="text-xs font-medium mono text-[#3776AB]">main.py</span>
+        <div class="flex items-center gap-3 text-xs text-slate-500">
+          <button id="btnCopyCode" class="hover:text-slate-900">Copy</button>
+          <button id="btnSaveFile" class="hover:text-slate-900">Download</button>
+        </div>
+      </div>
+
+      <div class="flex-1 relative min-h-0">
+        <textarea id="editor" spellcheck="false" class="w-full h-full p-5 mono text-[13px] leading-6 text-slate-800 bg-white outline-none resize-none"></textarea>
+        <div id="videoView" class="hidden absolute inset-0 bg-white flex flex-col items-center justify-center gap-3">
+          <div id="videoName" class="text-sm font-medium mono text-slate-700"></div>
+          <button id="btnOpenVideoAscii" class="px-4 py-2 rounded-lg text-xs font-medium bg-[#3776AB] hover:bg-[#2B5B84] text-white">
+            Open ASCII Player
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Footer -->
+  <footer class="h-8 px-5 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
+    <div class="flex items-center gap-2">
+      <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+      <span id="statusText">Ready</span>
+    </div>
+    <span id="fileCount" class="mono">2 files</span>
+  </footer>
+
+  <!-- Result Modal -->
+  <div id="resultModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl max-h-[85vh] bg-white rounded-2xl border border-slate-200 shadow-xl flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span id="resDot" class="w-2.5 h-2.5 rounded-full bg-[#3776AB]"></span>
+          <span id="resTitle" class="text-sm font-semibold text-slate-900">Output</span>
+          <span id="resTime" class="text-xs mono text-slate-400"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnCopyOut" class="px-2.5 py-1 text-xs rounded-md border border-slate-200 text-slate-600 hover:text-slate-900">Copy</button>
+          <button id="btnDownloadLog" class="px-2.5 py-1 text-xs rounded-md border border-slate-200 text-slate-600 hover:text-slate-900">Log</button>
+          <button id="btnCloseResult" class="px-2 py-1 text-xs text-slate-400 hover:text-slate-900">Close</button>
+        </div>
+      </div>
+
+      <!-- Clear Execution Steps -->
+      <div id="stepBar" class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-2 text-xs mono text-slate-600 overflow-x-auto"></div>
+
+      <div id="asciiHint" class="hidden mx-5 mt-4 px-4 py-2.5 rounded-lg bg-[#3776AB]/10 border border-[#3776AB]/25 flex items-center justify-between text-xs text-[#2B5B84]">
+        <span>cv2 / pygame detected. Run in browser ASCII player instead.</span>
+        <button id="btnHintAscii" class="px-3 py-1 rounded bg-[#3776AB] text-white font-medium">Open</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <pre id="resOutput" class="mono text-xs leading-6 text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-4 whitespace-pre-wrap break-words min-h-[120px]"></pre>
+        <div id="resPlots" class="space-y-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASCII Video Modal -->
+  <div id="asciiModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl max-h-[92vh] bg-white rounded-2xl border border-slate-200 shadow-xl flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <span class="text-sm font-semibold text-slate-900">ASCII Video</span>
+          <span id="asciiLabel" class="text-xs mono text-[#3776AB]">Demo</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnReplay" class="px-3 py-1 text-xs rounded-lg border border-slate-200 text-slate-700 hover:border-[#3776AB]">Replay</button>
+          <button id="btnRecord" class="px-3 py-1 text-xs font-medium rounded-lg bg-[#3776AB] hover:bg-[#2B5B84] text-white">Record .webm</button>
+          <button id="btnCloseAscii" class="px-2 py-1 text-xs text-slate-400 hover:text-slate-900">Close</button>
+        </div>
+      </div>
+
+      <div class="flex-1 flex flex-col md:flex-row min-h-0">
+        <div class="flex-1 bg-slate-950 flex items-center justify-center p-4 overflow-auto">
+          <canvas id="asciiCanvas" class="max-w-full max-h-[65vh] rounded-lg"></canvas>
+        </div>
+
+        <div class="w-full md:w-60 border-t md:border-t-0 md:border-l border-slate-200 bg-slate-50/70 p-4 space-y-4 text-xs">
+          <div>
+            <label class="block text-slate-500 mb-1">Source</label>
+            <select id="videoSelect" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-800 outline-none"></select>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-500">Columns</span><span id="lblCols" class="mono text-[#3776AB]">120</span></div>
+            <input id="rngCols" type="range" min="40" max="180" value="120" class="w-full accent-[#3776AB]" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-500">FPS</span><span id="lblFps" class="mono text-[#3776AB]">30</span></div>
+            <input id="rngFps" type="range" min="10" max="60" value="30" class="w-full accent-[#3776AB]" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-500">Intro (s)</span><span id="lblIntro" class="mono text-[#3776AB]">2.5s</span></div>
+            <input id="rngIntro" type="range" min="0" max="5" step="0.5" value="2.5" class="w-full accent-[#3776AB]" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">Characters</label>
+            <input id="inpChars" type="text" value=" .:-=+*#%@" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white mono text-slate-800 outline-none" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <video id="srcVideo" class="hidden" playsinline muted loop crossorigin="anonymous"></video>
+
+  <script>
+    const files = new Map();
+    let active = 'main.py';
+    let pyodide = null;
+
+    files.set('main.py', {
+      name: 'main.py',
+      type: 'text',
+      content: `import math\n\nprint("Running main.py")\nprint("sqrt(144) =", math.sqrt(144))\n\nwith open("notes.txt") as f:\n    print("notes.txt:", f.read().strip())\n`
+    });
+    files.set('notes.txt', {
+      name: 'notes.txt',
+      type: 'text',
+      content: 'Sample workspace file.'
+    });
+
+    const fileList = document.getElementById('fileList');
+    const editor = document.getElementById('editor');
+    const activeTab = document.getElementById('activeTab');
+    const videoView = document.getElementById('videoView');
+    const videoName = document.getElementById('videoName');
+    const fileCount = document.getElementById('fileCount');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+
+    function setStatus(text, color = '#94A3B8') {
+      statusText.textContent = text;
+      statusDot.style.background = color;
+    }
+
+    function renderFiles() {
+      fileList.innerHTML = '';
+      for (const [path, f] of files.entries()) {
+        const item = document.createElement('div');
+        const selected = path === active;
+        item.className = `group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
+          selected ? 'bg-[#3776AB]/10 text-[#3776AB] font-medium' : 'text-slate-600 hover:bg-slate-100'
+        }`;
+        item.innerHTML = `<span class="truncate mono">${path}</span><button class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 px-1">×</button>`;
+        item.addEventListener('click', (e) => {
+          if (e.target.tagName === 'BUTTON') return;
+          saveEditor();
+          active = path;
+          renderFiles();
+          renderEditor();
+        });
+        item.querySelector('button').addEventListener('click', () => {
+          if (f.url) URL.revokeObjectURL(f.url);
+          files.delete(path);
+          if (active === path) active = files.keys().next().value || null;
+          renderFiles();
+          renderEditor();
+        });
+        fileList.appendChild(item);
+      }
+      fileCount.textContent = `${files.size} ${files.size === 1 ? 'file' : 'files'}`;
+      syncVideoSelect();
+    }
+
+    function saveEditor() {
+      if (active && files.has(active) && files.get(active).type === 'text') {
+        files.get(active).content = editor.value;
+      }
+    }
+
+    function renderEditor() {
+      if (!active || !files.has(active)) {
+        activeTab.textContent = '—';
+        editor.value = '';
+        videoView.classList.add('hidden');
+        return;
+      }
+      const f = files.get(active);
+      activeTab.textContent = active;
+      if (f.type === 'video') {
+        videoView.classList.remove('hidden');
+        videoName.textContent = active;
+      } else {
+        videoView.classList.add('hidden');
+        editor.value = f.content || '';
+      }
+    }
+
+    editor.addEventListener('input', saveEditor);
+
+    async function addFiles(list) {
+      for (const f of list) {
+        const path = f.webkitRelativePath || f.name;
+        if (/\.(mp4|webm|mov|ogg)$/i.test(f.name) || f.type.startsWith('video/')) {
+          files.set(path, { name: f.name, type: 'video', url: URL.createObjectURL(f) });
+        } else {
+          files.set(path, { name: f.name, type: 'text', content: await f.text() });
+        }
+        active = path;
+      }
+      renderFiles();
+      renderEditor();
+    }
+
+    document.getElementById('inputFiles').addEventListener('change', (e) => addFiles(e.target.files));
+    document.getElementById('inputFolder').addEventListener('change', (e) => addFiles(e.target.files));
+
+    const sidebar = document.getElementById('sidebar');
+    const dropzone = document.getElementById('dropzone');
+    ['dragenter', 'dragover'].forEach(ev => sidebar.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add('drop-ring'); }));
+    ['dragleave', 'drop'].forEach(ev => sidebar.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('drop-ring'); }));
+    sidebar.addEventListener('drop', e => { if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); });
+
+    document.getElementById('btnNew').addEventListener('click', () => {
+      const name = prompt('File name:', 'script.py');
+      if (!name) return;
+      files.set(name, { name, type: 'text', content: '' });
+      active = name;
+      renderFiles();
+      renderEditor();
+    });
+
+    document.getElementById('btnPaste').addEventListener('click', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        const name = prompt('Save as:', 'pasted.py');
+        if (!name) return;
+        files.set(name, { name, type: 'text', content: text });
+        active = name;
+        renderFiles();
+        renderEditor();
+      } catch {
+        alert('Clipboard access blocked. Paste directly in the editor.');
+      }
+    });
+
+    document.getElementById('btnCopyCode').addEventListener('click', () => navigator.clipboard.writeText(editor.value));
+    document.getElementById('btnSaveFile').addEventListener('click', () => {
+      if (!active || !files.has(active)) return;
+      const f = files.get(active);
+      const a = document.createElement('a');
+      a.href = f.type === 'video' ? f.url : URL.createObjectURL(new Blob([f.content || ''], { type: 'text/plain' }));
+      a.download = f.name;
+      a.click();
+    });
+
+    async function getPyodide() {
+      if (pyodide) return pyodide;
+      setStatus('Loading Python runtime...', '#FFD43B');
+      pyodide = await loadPyodide();
+      await pyodide.loadPackage('micropip');
+      setStatus('Python ready', '#3776AB');
+      return pyodide;
+    }
+
+    document.getElementById('btnInstall').addEventListener('click', async () => {
+      const pkg = document.getElementById('pkgInput').value.trim();
+      if (!pkg) return;
+      const py = await getPyodide();
+      setStatus(`Installing ${pkg}...`, '#FFD43B');
+      try {
+        await py.pyimport('micropip').install(pkg);
+        setStatus(`Installed ${pkg}`, '#3776AB');
+        document.getElementById('pkgInput').value = '';
+      } catch (e) {
+        setStatus('Install failed', '#EF4444');
+        alert(e.message);
+      }
+    });
+
+    function mountFiles(py) {
+      for (const [path, f] of files.entries()) {
+        if (f.type !== 'text') continue;
+        const parts = path.split('/');
+        if (parts.length > 1) {
+          let cur = '';
+          for (let i = 0; i < parts.length - 1; i++) {
+            cur += (cur ? '/' : '') + parts[i];
+            try { py.FS.mkdir(cur); } catch {}
+          }
+        }
+        py.FS.writeFile(path, f.content || '');
+      }
+    }
+
+    const stepBar = document.getElementById('stepBar');
+    function renderSteps(steps, currentIndex, failed = false) {
+      stepBar.innerHTML = steps.map((s, i) => {
+        let cls = 'text-slate-400';
+        let mark = '○';
+        if (i < currentIndex) { cls = 'text-[#3776AB] font-medium'; mark = '✓'; }
+        else if (i === currentIndex) {
+          cls = failed ? 'text-rose-600 font-medium' : 'text-slate-900 font-medium';
+          mark = failed ? '✕' : '▸';
+        }
+        return `<span class="whitespace-nowrap ${cls}">${mark} ${s}</span>${i < steps.length - 1 ? '<span class="text-slate-300">→</span>' : ''}`;
+      }).join('');
+    }
+
+    const resultModal = document.getElementById('resultModal');
+    const resOutput = document.getElementById('resOutput');
+    const resPlots = document.getElementById('resPlots');
+    const resTime = document.getElementById('resTime');
+    const resDot = document.getElementById('resDot');
+    const asciiHint = document.getElementById('asciiHint');
+
+    document.getElementById('btnRun').addEventListener('click', async () => {
+      saveEditor();
+      if (!active || !files.has(active)) return;
+      const f = files.get(active);
+      if (f.type === 'video') return openAscii(active);
+
+      const code = f.content || '';
+      const steps = ['Runtime', 'Sync files', 'Imports', 'Execute'];
+      resPlots.innerHTML = '';
+      resOutput.textContent = '';
+      resTime.textContent = '';
+      resDot.style.background = '#FFD43B';
+      asciiHint.classList.toggle('hidden', !/\b(import|from)\s+(cv2|pygame)\b/.test(code));
+      resultModal.classList.remove('hidden');
+      renderSteps(steps, 0);
+
+      const t0 = performance.now();
+      let out = '';
+
+      try {
+        const py = await getPyodide();
+        renderSteps(steps, 1);
+        mountFiles(py);
+
+        py.setStdout({ batched: m => { out += m + '\n'; resOutput.textContent = out; } });
+        py.setStderr({ batched: m => { out += '[stderr] ' + m + '\n'; resOutput.textContent = out; } });
+
+        await py.runPythonAsync(`
+import builtins
+from js import prompt as _p
+builtins.input = lambda msg="": "" if _p(str(msg)) is None else str(_p(str(msg)))
+        `);
+
+        renderSteps(steps, 2);
+        await py.loadPackagesFromImports(code);
+
+        if (code.includes('matplotlib')) {
+          await py.runPythonAsync(`
+import matplotlib, io, base64
+matplotlib.use('agg')
+import matplotlib.pyplot as plt
+_plots = []
+def _show(*a, **kw):
+    b = io.BytesIO()
+    plt.savefig(b, format='png', bbox_inches='tight', facecolor='#FFFFFF')
+    b.seek(0)
+    _plots.append(base64.b64encode(b.read()).decode())
+    plt.clf()
+plt.show = _show
+          `);
+        }
+
+        renderSteps(steps, 3);
+        await py.runPythonAsync(code);
+
+        if (code.includes('matplotlib')) {
+          const plots = py.globals.get('_plots').toJs();
+          plots.forEach((b64, i) => {
+            const box = document.createElement('div');
+            box.className = 'border border-slate-200 rounded-xl p-3 bg-white';
+            box.innerHTML = `<img src="data:image/png;base64,${b64}" class="w-full rounded-lg" /><a download="plot_${i+1}.png" href="data:image/png;base64,${b64}" class="inline-block mt-2 text-xs text-[#3776AB] hover:underline">Download PNG</a>`;
+            resPlots.appendChild(box);
+          });
+        }
+
+        resOutput.textContent = out.trim() || '(No output)';
+        resDot.style.background = '#3776AB';
+        renderSteps(steps, steps.length);
+      } catch (err) {
+        resOutput.textContent = (out ? out + '\n' : '') + err.toString();
+        resDot.style.background = '#EF4444';
+        renderSteps(steps, 3, true);
+      }
+
+      resTime.textContent = `${Math.round(performance.now() - t0)} ms`;
+    });
+
+    document.getElementById('btnCloseResult').addEventListener('click', () => resultModal.classList.add('hidden'));
+    document.getElementById('btnHintAscii').addEventListener('click', () => { resultModal.classList.add('hidden'); openAscii(); });
+    document.getElementById('btnCopyOut').addEventListener('click', () => navigator.clipboard.writeText(resOutput.textContent));
+    document.getElementById('btnDownloadLog').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([resOutput.textContent], { type: 'text/plain' }));
+      a.download = 'output.log';
+      a.click();
+    });
+
+    // ASCII Video
+    const asciiModal = document.getElementById('asciiModal');
+    const asciiCanvas = document.getElementById('asciiCanvas');
+    const asciiCtx = asciiCanvas.getContext('2d');
+    const srcVideo = document.getElementById('srcVideo');
+    const videoSelect = document.getElementById('videoSelect');
+    const asciiLabel = document.getElementById('asciiLabel');
+    const rngCols = document.getElementById('rngCols');
+    const rngFps = document.getElementById('rngFps');
+    const rngIntro = document.getElementById('rngIntro');
+    const inpChars = document.getElementById('inpChars');
+
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d', { willReadFrequently: true });
+
+    let timer = null, tStart = 0, particles = [], useVid = false, recorder = null, chunks = [];
+
+    function syncVideoSelect() {
+      videoSelect.innerHTML = `<option value="__demo__">Demo</option>`;
+      for (const [path, f] of files.entries()) {
+        if (f.type === 'video') {
+          const o = document.createElement('option');
+          o.value = path; o.textContent = path;
+          videoSelect.appendChild(o);
+        }
+      }
+    }
+
+    function openAscii(pref = null) {
+      syncVideoSelect();
+      const firstVid = [...files.entries()].find(([, f]) => f.type === 'video');
+      videoSelect.value = (pref && files.has(pref)) ? pref : (firstVid ? firstVid[0] : '__demo__');
+      asciiModal.classList.remove('hidden');
+      playAscii();
+    }
+
+    function playAscii() {
+      clearTimeout(timer);
+      particles = [];
+      tStart = performance.now();
+      const sel = videoSelect.value;
+      if (sel !== '__demo__' && files.has(sel)) {
+        useVid = true;
+        asciiLabel.textContent = sel;
+        srcVideo.src = files.get(sel).url;
+        srcVideo.play().catch(() => {});
+      } else {
+        useVid = false;
+        asciiLabel.textContent = 'Demo';
+        srcVideo.pause();
+      }
+      tickAscii();
+    }
+
+    function tickAscii() {
+      const cols = +rngCols.value;
+      const cw = 7, ch = 11, rows = Math.round(cols * 0.42);
+      const w = cols * cw, h = rows * ch;
+      if (asciiCanvas.width !== w || asciiCanvas.height !== h) { asciiCanvas.width = w; asciiCanvas.height = h; }
+      off.width = cols; off.height = rows;
+
+      const chars = inpChars.value || ' .:-=+*#%@';
+      const introMs = +rngIntro.value * 1000;
+      const elapsed = performance.now() - tStart;
+
+      if (useVid && srcVideo.readyState >= 2) {
+        offCtx.drawImage(srcVideo, 0, 0, cols, rows);
+      } else {
+        const k = elapsed * 0.002;
+        const g = offCtx.createRadialGradient(cols * 0.5 + Math.cos(k) * cols * 0.12, rows * 0.5 + Math.sin(k * 1.2) * rows * 0.12, 2, cols * 0.5, rows * 0.5, cols * 0.5);
+        g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.4, '#888888'); g.addColorStop(1, '#09090B');
+        offCtx.fillStyle = g; offCtx.fillRect(0, 0, cols, rows);
+      }
+
+      const data = offCtx.getImageData(0, 0, cols, rows).data;
+      if (!particles.length && elapsed < introMs) {
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const i = (r * cols + c) * 4;
+          const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          const ci = Math.floor(lum * (chars.length - 1));
+          if (ci > 0) particles.push({ sx: Math.random() * w, sy: Math.random() * h, tx: c * cw, ty: r * ch, ch: chars[ci] });
+        }
+      }
+
+      asciiCtx.fillStyle = '#09090B';
+      asciiCtx.fillRect(0, 0, w, h);
+      asciiCtx.fillStyle = '#F8FAFC';
+      asciiCtx.font = '11px "JetBrains Mono", monospace';
+      asciiCtx.textBaseline = 'top';
+
+      if (elapsed < introMs && particles.length) {
+        const t = Math.min(elapsed / introMs, 1);
+        const e = 1 - Math.pow(1 - t, 3);
+        for (const p of particles) asciiCtx.fillText(p.ch, p.sx + (p.tx - p.sx) * e, p.sy + (p.ty - p.sy) * e);
+      } else {
+        for (let r = 0; r < rows; r++) {
+          let line = '';
+          for (let c = 0; c < cols; c++) {
+            const i = (r * cols + c) * 4;
+            const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+            line += chars[Math.floor(lum * (chars.length - 1))] || ' ';
+          }
+          asciiCtx.fillText(line, 0, r * ch);
+        }
+      }
+
+      timer = setTimeout(() => { if (!asciiModal.classList.contains('hidden')) tickAscii(); }, 1000 / +rngFps.value);
+    }
+
+    document.getElementById('btnAscii').addEventListener('click', () => openAscii());
+    document.getElementById('btnOpenVideoAscii').addEventListener('click', () => openAscii(active));
+    document.getElementById('btnCloseAscii').addEventListener('click', () => { asciiModal.classList.add('hidden'); srcVideo.pause(); clearTimeout(timer); });
+    document.getElementById('btnReplay').addEventListener('click', playAscii);
+    videoSelect.addEventListener('change', playAscii);
+    rngCols.addEventListener('input', () => document.getElementById('lblCols').textContent = rngCols.value);
+    rngFps.addEventListener('input', () => document.getElementById('lblFps').textContent = rngFps.value);
+    rngIntro.addEventListener('input', () => document.getElementById('lblIntro').textContent = rngIntro.value + 's');
+
+    const btnRecord = document.getElementById('btnRecord');
+    btnRecord.addEventListener('click', () => {
+      if (recorder && recorder.state === 'recording') return recorder.stop();
+      const stream = asciiCanvas.captureStream(+rngFps.value);
+      chunks = [];
+      recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+        a.download = 'ascii.webm';
+        a.click();
+        btnRecord.textContent = 'Record .webm';
+      };
+      recorder.start();
+      btnRecord.textContent = 'Stop & Save';
+    });
+
+    renderFiles();
+    renderEditor();
+  </script>
+</body>
+</html>
